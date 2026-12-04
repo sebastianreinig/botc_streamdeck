@@ -1,6 +1,5 @@
 import asyncio
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -152,6 +151,24 @@ class SystemPage(BasePage):
                 border_color=COLOR_BT_WAIT
             )
 
+        elif key_idx == 11:
+            # Wi-Fi Setup Portal / Hotspot
+            if self.wifi.hotspot_active:
+                return r.render_button(
+                    label="WLAN Setup",
+                    sublabel="Hotspot",
+                    icon_name="wifi",
+                    is_active=True,
+                    highlight_color=COLOR_BT_WAIT,
+                    border_color=COLOR_BT_WAIT
+                )
+            return r.render_button(
+                label="WLAN Setup",
+                sublabel="Hotspot",
+                icon_name="wifi",
+                border_color=COLOR_BT_OK
+            )
+
         return r.render_button(label="")
 
     async def on_press(self, key_idx):
@@ -264,52 +281,36 @@ class SystemPage(BasePage):
                 self.is_resetting_bt = False
             await self.app.refresh_page()
 
+        elif key_idx == 11:
+            # Open Wi-Fi Setup Page
+            from botc_deck.pages.wifi import WifiPage
+            await self.app.set_page(WifiPage(self.app))
+
 
 
 
 
     def _is_wifi_enabled(self):
-        try:
-            res = subprocess.run(["rfkill", "list", "wifi"], capture_output=True, text=True)
-            if "Soft blocked: yes" in res.stdout or "Hard blocked: yes" in res.stdout:
-                return False
-            if "Wireless LAN" in res.stdout:
-                return True
-        except Exception:
-            pass
-        try:
-            res = subprocess.run(["nmcli", "radio", "wifi"], capture_output=True, text=True)
-            if "disabled" in res.stdout.lower():
-                return False
-            if "enabled" in res.stdout.lower():
-                return True
-        except Exception:
-            pass
-        return True
+        return self.wifi.is_wifi_enabled()
 
     async def _toggle_wifi(self):
         currently_on = self._is_wifi_enabled()
         print(f"[System] Toggling WiFi from currently_on={currently_on}")
         try:
             if currently_on:
-                subprocess.run(["sudo", "rfkill", "block", "wifi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.run(["sudo", "nmcli", "radio", "wifi", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if self.wifi.hotspot_active:
+                    await self.wifi.stop_hotspot(reconnect=False)
+                await self.wifi._run_cmd(["rfkill", "block", "wifi"], use_sudo=True, timeout=8.0)
+                await self.wifi._run_cmd(["nmcli", "radio", "wifi", "off"], use_sudo=True, timeout=8.0)
                 if self.tts:
                     await self.tts.speak("WLAN deaktiviert.")
             else:
-                subprocess.run(["sudo", "rfkill", "unblock", "wifi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                await self.wifi._run_cmd(["rfkill", "unblock", "wifi"], use_sudo=True, timeout=8.0)
+                await self.wifi._run_cmd(["nmcli", "radio", "wifi", "on"], use_sudo=True, timeout=8.0)
                 if self.tts:
                     await self.tts.speak("WLAN aktiviert.")
         except Exception as e:
             print(f"[System] WiFi toggle error: {e}")
 
     def _get_ip(self):
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80))
-            ip = s.getsockname()[0]
-            s.close()
-            return ip
-        except Exception:
-            return "Nicht im Netzwerk"
+        return self.wifi.get_ip()

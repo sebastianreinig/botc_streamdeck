@@ -10,6 +10,7 @@ from botc_deck.audio import AudioEngine
 from botc_deck.tts import TTSEngine
 from botc_deck.timers import TimerManager
 from botc_deck.bluetooth import BluetoothManager
+from botc_deck.wifi import WifiManager
 from botc_deck.render import ButtonRenderer
 from botc_deck.deck import StreamDeckController
 from botc_deck.pages.main import MainPage
@@ -24,6 +25,7 @@ class BotCApp:
         self.tts = TTSEngine(self.config, self.audio)
         self.timers = TimerManager(self.audio, on_tick=self._on_timer_tick)
         self.bluetooth = BluetoothManager(self.config, self.state, tts_engine=self.tts)
+        self.wifi = WifiManager(self.config, tts_engine=self.tts, on_state_change=self._on_wifi_state_change)
         self.renderer = ButtonRenderer(self.config.resolve_path(self.config.get("paths", "assets_dir", default="assets/icons")))
         self.deck_ctrl = StreamDeckController(self)
 
@@ -48,6 +50,12 @@ class BotCApp:
             # Keys 5, 6, 7, 8 are timer buttons
             for k in (5, 6, 7, 8):
                 await self.refresh_key(k)
+
+    async def _on_wifi_state_change(self):
+        from botc_deck.pages.wifi import WifiPage
+        from botc_deck.pages.system import SystemPage
+        if isinstance(self.current_page, (WifiPage, SystemPage)):
+            await self.refresh_page()
 
     async def set_page(self, page):
         self.current_page = page
@@ -107,6 +115,7 @@ class BotCApp:
         print("\n[App] Shutting down BotC Stream Deck...")
         self._running = False
         await self.timers.cancel_timer(trigger_bell=False)
+        await self.wifi.stop_hotspot(reconnect=False)
         await self.audio.stop()
         self.state.save()
         self.deck_ctrl.close()

@@ -33,6 +33,7 @@ sudo apt install -y \
     bluez \
     bluetooth \
     rfkill \
+    dnsmasq-base \
     fonts-dejavu-core \
     libjpeg-dev \
     zlib1g-dev
@@ -51,6 +52,15 @@ sudo usermod -a -G input,plugdev,audio,bluetooth "$USER"
 echo "--> 2b. Passwordless Shutdown & Poweroff einrichten..."
 echo "$USER ALL=(ALL) NOPASSWD: /sbin/shutdown, /sbin/poweroff, /bin/systemctl poweroff, /bin/systemctl reboot" | sudo tee /etc/sudoers.d/botc-poweroff > /dev/null
 sudo chmod 0440 /etc/sudoers.d/botc-poweroff
+
+echo "--> 2c. Passwordless WLAN-Setup (nmcli & rfkill) einrichten..."
+NMCLI_BIN="$(command -v nmcli || echo /usr/bin/nmcli)"
+RFKILL_BIN="$(command -v rfkill || echo /usr/sbin/rfkill)"
+SUDOERS_WIFI_TMP="$(mktemp)"
+echo "$USER ALL=(ALL) NOPASSWD: $NMCLI_BIN, $RFKILL_BIN" > "$SUDOERS_WIFI_TMP"
+sudo install -m 0440 "$SUDOERS_WIFI_TMP" /etc/sudoers.d/botc-wifi
+rm -f "$SUDOERS_WIFI_TMP"
+sudo visudo -cf /etc/sudoers.d/botc-wifi
 
 echo "--> 3. udev-Regeln für Elgato Stream Deck einrichten..."
 sudo cp "$PROJECT_DIR/deploy/99-streamdeck.rules" /etc/udev/rules.d/

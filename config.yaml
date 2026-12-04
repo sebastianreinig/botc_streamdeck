@@ -24,3 +24,10 @@ system:
   auto_reconnect_bluetooth: true
   tts_enabled: true
   brightness_steps: [100, 50, 15]
+
+wifi_portal:
+  ssid: "BotC-Setup"            # Name des temporären Einrichtungs-Hotspots
+  password: "clocktower"        # Hotspot-Passwort (mind. 8 Zeichen, leer lassen für offen)
+  port: 8080                    # Web-Portal-Port (http://10.42.0.1:8080)
+  timeout_seconds: 600          # Automatisches Beenden nach 10 Minuten
+  interface: "wlan0"            # Standard-WLAN-Interface auf dem Raspberry Pi

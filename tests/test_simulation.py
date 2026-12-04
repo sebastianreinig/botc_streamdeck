@@ -7,6 +7,7 @@ from botc_deck.__main__ import BotCApp
 from botc_deck.pages.main import MainPage
 from botc_deck.pages.bluetooth import BluetoothPage
 from botc_deck.pages.system import SystemPage
+from botc_deck.pages.wifi import WifiPage
 
 async def test_all():
     print("Testing BotCApp initialization...")
@@ -57,7 +58,22 @@ async def test_all():
     img_reset = await sys_p.get_image(10)
     assert img_reset.size == (72, 72)
     sys_p.is_resetting_bt = False
-    print("SystemPage: 15 buttons rendered ok (including reset feedback).")
+    img_wifi_btn = await sys_p.get_image(11)
+    assert img_wifi_btn.size == (72, 72)
+    print("SystemPage: 15 buttons rendered ok (including reset feedback & Wi-Fi Setup).")
+
+    print("Testing WifiPage rendering (idle + hotspot active)...")
+    wifi_p = WifiPage(app)
+    app.wifi.saved_networks = [{"name": "Heimnetz", "active": True}, {"name": "Hotspot", "active": False}]
+    for k in range(15):
+        img = await wifi_p.get_image(k)
+        assert img.size == (72, 72)
+    app.wifi.hotspot_active = True
+    for k in range(15):
+        img = await wifi_p.get_image(k)
+        assert img.size == (72, 72)
+    app.wifi.hotspot_active = False
+    print("WifiPage: 15 buttons rendered ok (idle and hotspot active).")
 
     print("Testing Bluetooth Reset logic...")
     await app.bluetooth.reset_bluetooth()

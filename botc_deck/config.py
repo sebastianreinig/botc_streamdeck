@@ -1,3 +1,4 @@
+import copy
 import os
 from pathlib import Path
 try:
@@ -30,6 +31,13 @@ DEFAULT_CONFIG = {
         "tts_enabled": True,
         "brightness_steps": [100, 50, 15],
     },
+    "wifi_portal": {
+        "ssid": "BotC-Setup",
+        "password": "clocktower",
+        "port": 8080,
+        "timeout_seconds": 600,
+        "interface": "wlan0",
+    },
 }
 
 class Config:
@@ -41,7 +49,7 @@ class Config:
             self.config_path = Path(config_path)
             self.project_root = self.config_path.parent
 
-        self.data = DEFAULT_CONFIG.copy()
+        self.data = copy.deepcopy(DEFAULT_CONFIG)
         self.load()
 
     def load(self):

@@ -185,9 +185,9 @@ Du benötigst weder Monitor noch Tastatur. Die Bluetooth-Kopplung erfolgt **dire
 │ [5] Musik    │  [6] Audio   │ [7] IP-Adr.  │  [8] App Neu │ [9] Power Off│
 │ (Reset 0:00) │  (Neustart)  │   (Ansage)   │  (Neustart)  │ (2x drücken) │
 ├──────────────┼──────────────┴──────────────┴──────────────┴──────────────┤
-│ [10] BT Reset│                       [11-14] Frei                        │
-│  (Neustart)  │                                                           │
-└──────────────┴───────────────────────────────────────────────────────────┘
+│ [10] BT Reset│ [11] WLAN    │              [12-14] Frei                │
+│  (Neustart)  │ Setup/Hotspot│                                            │
+└──────────────┴──────────────┴────────────────────────────────────────────┘
 ```
 - **← Zurück**: Kehrt zur Hauptseite zurück.
 - **📶 Bluetooth**: Zeigt Status & öffnet das Kopplungsmenü (geschützt vor Fehlbedienung).
@@ -200,6 +200,25 @@ Du benötigst weder Monitor noch Tastatur. Die Bluetooth-Kopplung erfolgt **dire
 - **🔁 App Neu**: Startet die Steuerungs-App neu.
 - **⏻ Power Off (2× drücken)**: Dunkelt das Stream Deck sofort ab und fährt den Pi sauber herunter.
 - **📶 BT Reset**: Startet den Bluetooth-Funkchip und den Audio-Dienst bei Verbindungshängern komplett neu.
+- **📡 WLAN Setup**: Öffnet das WLAN-Menü zum Starten des Setup-Hotspots oder Wechseln zwischen gespeicherten WLANs.
+
+### Weitere WLANs hinzufügen (unterwegs per Smartphone)
+
+Wenn du deinen Pi mit zu Freunden oder an einen neuen Spielort nimmst, kannst du direkt vom Handy aus ein neues WLAN einrichten – ganz ohne Monitor oder SSH:
+
+1. **Einmalig auf einem bereits installierten Pi** (falls vorher eingerichtet):
+   ```bash
+   cd ~/botc_streamdeck
+   ./deploy/setup-wifi-portal.sh
+   systemctl --user restart botc-deck.service
+   ```
+   *(Bei Neuinstallation über `./deploy/install.sh` ist dies bereits automatisch enthalten).*
+2. Drücke auf dem Stream Deck **⚙️ System** ➔ **📡 WLAN Setup** ➔ **Hotspot Starten**.
+   - Der Pi scannt kurz die sichtbaren WLANs und öffnet danach den eigenen Hotspot **`BotC-Setup`** (Standard-Passwort: **`clocktower`**).
+3. Verbinde dich auf deinem Smartphone oder Mac mit dem WLAN **`BotC-Setup`**.
+4. Öffne im Browser **`http://10.42.0.1:8080`** (die Zugangsdaten stehen auch direkt auf den Stream-Deck-Tasten).
+5. Wähle das neue WLAN aus der Liste, gib das Passwort ein und tippe auf **WLAN speichern & verbinden** *(oder deaktiviere „Sofort verbinden“, wenn du gleich mehrere WLANs vorab speichern möchtest)*.
+   - Der Pi beendet den Hotspot und verbindet sich mit dem neuen WLAN. Falls die Verbindung fehlschlägt (z. B. Tippfehler im Passwort), startet der Hotspot automatisch erneut mit der Fehlermeldung im Browser.
 
 
 ---

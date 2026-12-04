@@ -8,6 +8,7 @@ class BasePage:
         self.tts = app.tts
         self.timers = app.timers
         self.bluetooth = app.bluetooth
+        self.wifi = app.wifi
 
     async def get_image(self, key_idx):
         """Return PIL Image for key index (0..14). Subclasses override."""
