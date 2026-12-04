@@ -214,7 +214,7 @@ Wenn du deinen Pi mit zu Freunden oder an einen neuen Spielort nimmst, kannst du
    ```
    *(Bei Neuinstallation über `./deploy/install.sh` ist dies bereits automatisch enthalten).*
 2. Drücke auf dem Stream Deck **⚙️ System** ➔ **📡 WLAN Setup** ➔ **Hotspot Starten**.
-   - Der Pi scannt kurz die sichtbaren WLANs und öffnet danach den eigenen Hotspot **`BotC-Setup`** (Standard-Passwort: **`clocktower`**).
+   - Der Pi scannt kurz die sichtbaren WLANs und öffnet danach den eigenen temporären Einrichtungs-Hotspot **`BotC-Setup`** (standardmäßig offen ohne Passwort, schaltet sich nach Einrichtung oder 10 Minuten automatisch wieder ab).
 3. Verbinde dich auf deinem Smartphone oder Mac mit dem WLAN **`BotC-Setup`**.
 4. Öffne im Browser **`http://10.42.0.1:8080`** (die Zugangsdaten stehen auch direkt auf den Stream-Deck-Tasten).
 5. Wähle das neue WLAN aus der Liste, gib das Passwort ein und tippe auf **WLAN speichern & verbinden** *(oder deaktiviere „Sofort verbinden“, wenn du gleich mehrere WLANs vorab speichern möchtest)*.

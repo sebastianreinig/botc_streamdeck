@@ -27,7 +27,7 @@ system:
 
 wifi_portal:
   ssid: "BotC-Setup"            # Name des temporären Einrichtungs-Hotspots
-  password: "clocktower"        # Hotspot-Passwort (mind. 8 Zeichen, leer lassen für offen)
+  password: ""                  # Standard: offener Setup-Hotspot (maximale Pi-3-Kompatibilität; schaltet sich nach Einrichtung/Timeout automatisch ab)
   port: 8080                    # Web-Portal-Port (http://10.42.0.1:8080)
   timeout_seconds: 600          # Automatisches Beenden nach 10 Minuten
   interface: "wlan0"            # Standard-WLAN-Interface auf dem Raspberry Pi

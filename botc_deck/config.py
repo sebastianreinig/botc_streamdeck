@@ -33,7 +33,7 @@ DEFAULT_CONFIG = {
     },
     "wifi_portal": {
         "ssid": "BotC-Setup",
-        "password": "clocktower",
+        "password": "",
         "port": 8080,
         "timeout_seconds": 600,
         "interface": "wlan0",

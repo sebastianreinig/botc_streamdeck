@@ -246,8 +246,38 @@ class TestWifiPortalServer(unittest.IsolatedAsyncioTestCase):
 
 
 class TestWifiManagerHotspot(unittest.IsolatedAsyncioTestCase):
+    async def test_start_hotspot_default_open_mode(self):
+        cfg = Config()
+        cfg.data["wifi_portal"]["port"] = 0
+        mgr = WifiManager(cfg)
+        mgr.is_wifi_enabled = lambda: True
+
+        recorded_cmds = []
+        up_attempts = 0
+
+        async def fake_run_cmd(args, use_sudo=True, timeout=20.0):
+            nonlocal up_attempts
+            recorded_cmds.append(list(args))
+            if args[:3] == ["nmcli", "--wait", "15"] and "up" in args:
+                up_attempts += 1
+                return 0, "Connection successfully activated", ""
+            return 0, "", ""
+
+        mgr._run_cmd = fake_run_cmd
+
+        ok, msg = await mgr.start_hotspot()
+        try:
+            self.assertTrue(ok, msg)
+            self.assertTrue(mgr.hotspot_active)
+            self.assertEqual(up_attempts, 1)
+            self.assertEqual(mgr.active_hotspot_password, "")
+            self.assertFalse(any("wifi-sec.key-mgmt" in c for c in recorded_cmds))
+        finally:
+            await mgr.stop_hotspot(reconnect=False)
+
     async def test_start_hotspot_disables_pmf_and_falls_back_to_open(self):
         cfg = Config()
+        cfg.data["wifi_portal"]["password"] = "clocktower"
         cfg.data["wifi_portal"]["port"] = 0
         mgr = WifiManager(cfg)
         mgr.is_wifi_enabled = lambda: True

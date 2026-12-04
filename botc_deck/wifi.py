@@ -140,7 +140,7 @@ class WifiManager:
         self.on_state_change = on_state_change
 
         self.hotspot_ssid = str(config.get("wifi_portal", "ssid", default="BotC-Setup"))
-        self.hotspot_password = str(config.get("wifi_portal", "password", default="clocktower") or "")
+        self.hotspot_password = str(config.get("wifi_portal", "password", default="") or "")
         self.active_hotspot_password = self.hotspot_password
         self.portal_port = int(config.get("wifi_portal", "port", default=8080))
         self.timeout_seconds = int(config.get("wifi_portal", "timeout_seconds", default=600))
