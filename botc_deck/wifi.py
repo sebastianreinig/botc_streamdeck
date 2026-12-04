@@ -1,9 +1,19 @@
 import asyncio
 import os
+import re
+import shutil
 import socket
 import subprocess
 import time
 from typing import Callable, Optional
+
+
+def format_connection_display_name(con_name: str) -> str:
+    """Strip netplan interface prefix (e.g. `netplan-wlan0-Paradies` -> `Paradies`) for UI display."""
+    if not con_name:
+        return ""
+    stripped = re.sub(r"^netplan-[^-]+-", "", con_name)
+    return stripped or con_name
 
 
 def unescape_nmcli_terse_line(line: str) -> list[str]:
@@ -88,9 +98,13 @@ def parse_nmcli_saved_connections(stdout: str, exclude_name: str = "") -> list[d
         if name in seen:
             continue
         seen.add(name)
-        results.append({"name": name, "active": active})
+        results.append({
+            "name": name,
+            "display_name": format_connection_display_name(name),
+            "active": active,
+        })
 
-    results.sort(key=lambda item: (not item["active"], item["name"].lower()))
+    results.sort(key=lambda item: (not item["active"], item["display_name"].lower()))
     return results
 
 
@@ -127,6 +141,7 @@ class WifiManager:
 
         self.hotspot_ssid = str(config.get("wifi_portal", "ssid", default="BotC-Setup"))
         self.hotspot_password = str(config.get("wifi_portal", "password", default="clocktower") or "")
+        self.active_hotspot_password = self.hotspot_password
         self.portal_port = int(config.get("wifi_portal", "port", default=8080))
         self.timeout_seconds = int(config.get("wifi_portal", "timeout_seconds", default=600))
         self.interface = str(config.get("wifi_portal", "interface", default="wlan0"))
@@ -218,8 +233,9 @@ class WifiManager:
         return self.interface
 
     def is_wifi_enabled(self) -> bool:
+        rfkill_bin = shutil.which("rfkill") or "/usr/sbin/rfkill"
         try:
-            res = subprocess.run(["rfkill", "list", "wifi"], capture_output=True, text=True, timeout=3)
+            res = subprocess.run([rfkill_bin, "list", "wifi"], capture_output=True, text=True, timeout=3)
             if "Soft blocked: yes" in res.stdout or "Hard blocked: yes" in res.stdout:
                 return False
             if "Wireless LAN" in res.stdout:
@@ -384,6 +400,63 @@ class WifiManager:
         await self._notify()
         return True, self.last_success
 
+    async def _bring_up_hotspot_profile(self, iface: str, mode: str) -> tuple[int, str, str]:
+        """Create and activate the hotspot NetworkManager profile (`wpa2_pmf_off` or `open`)."""
+        await self._run_cmd(["nmcli", "connection", "delete", self.hotspot_ssid], use_sudo=True, timeout=10.0)
+
+        rc, out, err = await self._run_cmd(
+            [
+                "nmcli", "connection", "add",
+                "type", "wifi",
+                "ifname", iface,
+                "con-name", self.hotspot_ssid,
+                "autoconnect", "no",
+                "ssid", self.hotspot_ssid,
+            ],
+            use_sudo=True,
+            timeout=15.0,
+        )
+        if rc != 0:
+            return rc, out, err
+
+        rc, out, err = await self._run_cmd(
+            [
+                "nmcli", "connection", "modify", self.hotspot_ssid,
+                "802-11-wireless.mode", "ap",
+                "802-11-wireless.band", "bg",
+                "ipv4.method", "shared",
+                "ipv4.addresses", f"{self.hotspot_ip}/24",
+                "ipv6.method", "ignore",
+            ],
+            use_sudo=True,
+            timeout=15.0,
+        )
+        if rc != 0:
+            return rc, out, err
+
+        if mode == "wpa2_pmf_off" and len(self.hotspot_password) >= 8:
+            rc, out, err = await self._run_cmd(
+                [
+                    "nmcli", "connection", "modify", self.hotspot_ssid,
+                    "wifi-sec.key-mgmt", "wpa-psk",
+                    "wifi-sec.proto", "rsn",
+                    "wifi-sec.pairwise", "ccmp",
+                    "wifi-sec.group", "ccmp",
+                    "wifi-sec.pmf", "1",
+                    "wifi-sec.psk", self.hotspot_password,
+                ],
+                use_sudo=True,
+                timeout=15.0,
+            )
+            if rc != 0:
+                return rc, out, err
+
+        return await self._run_cmd(
+            ["nmcli", "--wait", "15", "connection", "up", self.hotspot_ssid],
+            use_sudo=True,
+            timeout=20.0,
+        )
+
     async def start_hotspot(self, preserve_error: bool = False) -> tuple[bool, str]:
         if self.hotspot_active or self.is_starting:
             return True, "Hotspot läuft bereits."
@@ -406,69 +479,23 @@ class WifiManager:
 
             iface = await self._get_interface()
 
-            # Recreate hotspot profile cleanly
-            await self._run_cmd(["nmcli", "connection", "delete", self.hotspot_ssid], use_sudo=True, timeout=10.0)
-
-            rc, _, err = await self._run_cmd(
-                [
-                    "nmcli", "connection", "add",
-                    "type", "wifi",
-                    "ifname", iface,
-                    "con-name", self.hotspot_ssid,
-                    "autoconnect", "no",
-                    "ssid", self.hotspot_ssid,
-                ],
-                use_sudo=True,
-                timeout=15.0,
-            )
-            if rc != 0:
-                msg = self._format_hotspot_error(err)
-                self.last_error = msg
-                return False, msg
-
-            rc, _, err = await self._run_cmd(
-                [
-                    "nmcli", "connection", "modify", self.hotspot_ssid,
-                    "802-11-wireless.mode", "ap",
-                    "802-11-wireless.band", "bg",
-                    "ipv4.method", "shared",
-                    "ipv4.addresses", f"{self.hotspot_ip}/24",
-                    "ipv6.method", "ignore",
-                ],
-                use_sudo=True,
-                timeout=15.0,
-            )
-            if rc != 0:
-                msg = self._format_hotspot_error(err)
-                self.last_error = msg
-                return False, msg
-
             if len(self.hotspot_password) >= 8:
-                rc, _, err = await self._run_cmd(
-                    [
-                        "nmcli", "connection", "modify", self.hotspot_ssid,
-                        "wifi-sec.key-mgmt", "wpa-psk",
-                        "wifi-sec.proto", "rsn",
-                        "wifi-sec.pairwise", "ccmp",
-                        "wifi-sec.group", "ccmp",
-                        "wifi-sec.psk", self.hotspot_password,
-                    ],
-                    use_sudo=True,
-                    timeout=15.0,
-                )
+                self.active_hotspot_password = self.hotspot_password
+                rc, _, err = await self._bring_up_hotspot_profile(iface, "wpa2_pmf_off")
                 if rc != 0:
-                    msg = self._format_hotspot_error(err)
-                    self.last_error = msg
-                    return False, msg
+                    print(f"[WiFi] WPA2 hotspot failed ({err.strip()}); retrying as open setup hotspot...")
+                    self.active_hotspot_password = ""
+                    rc, _, err = await self._bring_up_hotspot_profile(iface, "open")
+            else:
+                self.active_hotspot_password = ""
+                rc, _, err = await self._bring_up_hotspot_profile(iface, "open")
 
-            rc, _, err = await self._run_cmd(
-                ["nmcli", "--wait", "15", "connection", "up", self.hotspot_ssid],
-                use_sudo=True,
-                timeout=20.0,
-            )
             if rc != 0:
                 msg = self._format_hotspot_error(err)
+                print(f"[WiFi] {msg}")
                 self.last_error = msg
+                if not preserve_error:
+                    await self._speak("Hotspot konnte nicht gestartet werden.")
                 return False, msg
 
             from botc_deck.wifi_portal import WifiPortalServer
@@ -479,6 +506,10 @@ class WifiManager:
             self.current_ip = self.hotspot_ip
             self.hotspot_expires_at = time.monotonic() + self.timeout_seconds
             self._timeout_task = asyncio.create_task(self._hotspot_timeout_loop())
+            print(
+                f"[WiFi] Hotspot '{self.hotspot_ssid}' active on {self.hotspot_ip}:{self.portal_port} "
+                f"(open={not bool(self.active_hotspot_password)})"
+            )
 
             if not preserve_error:
                 await self._speak(
@@ -487,7 +518,10 @@ class WifiManager:
             return True, "Hotspot aktiv"
         except Exception as e:
             msg = f"Hotspot-Start fehlgeschlagen: {e}"
+            print(f"[WiFi] {msg}")
             self.last_error = msg
+            if not preserve_error:
+                await self._speak("Hotspot konnte nicht gestartet werden.")
             return False, msg
         finally:
             self.is_starting = False

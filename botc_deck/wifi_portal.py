@@ -451,7 +451,8 @@ class WifiPortalServer:
         saved_items = []
         for conn in self.wifi.saved_networks:
             name = conn.get("name", "")
-            esc_name = html.escape(name)
+            display_name = conn.get("display_name") or name
+            esc_name = html.escape(display_name)
             esc_attr = html.escape(name, quote=True)
             badge = " (Aktiv)" if conn.get("active") else ""
             saved_items.append(

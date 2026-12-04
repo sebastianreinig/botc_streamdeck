@@ -7,7 +7,10 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from botc_deck.config import Config
 from botc_deck.wifi import (
+    WifiManager,
+    format_connection_display_name,
     parse_nmcli_saved_connections,
     parse_nmcli_wifi_list,
     unescape_nmcli_terse_line,
@@ -136,7 +139,7 @@ class TestNmcliParsersAndValidation(unittest.TestCase):
         stdout = "\n".join([
             "lo:loopback:yes",
             "BotC-Setup:802-11-wireless:yes",
-            "ZuluNet:802-11-wireless:no",
+            "netplan-wlan0-Paradies:802-11-wireless:no",
             "AlphaNet:802-11-wireless:yes",
             "eth0:802-3-ethernet:no",
         ])
@@ -144,10 +147,11 @@ class TestNmcliParsersAndValidation(unittest.TestCase):
         self.assertEqual(
             conns,
             [
-                {"name": "AlphaNet", "active": True},
-                {"name": "ZuluNet", "active": False},
+                {"name": "AlphaNet", "display_name": "AlphaNet", "active": True},
+                {"name": "netplan-wlan0-Paradies", "display_name": "Paradies", "active": False},
             ],
         )
+        self.assertEqual(format_connection_display_name("netplan-wlan0-Paradies"), "Paradies")
 
     def test_validate_wifi_credentials(self):
         self.assertFalse(validate_wifi_credentials("", "12345678")[0])
@@ -239,6 +243,44 @@ class TestWifiPortalServer(unittest.IsolatedAsyncioTestCase):
         code, headers, _ = await http_request(self.port, "GET", "/hotspot-detect.html")
         self.assertEqual(code, 302)
         self.assertEqual(headers.get("location"), "/")
+
+
+class TestWifiManagerHotspot(unittest.IsolatedAsyncioTestCase):
+    async def test_start_hotspot_disables_pmf_and_falls_back_to_open(self):
+        cfg = Config()
+        cfg.data["wifi_portal"]["port"] = 0
+        mgr = WifiManager(cfg)
+        mgr.is_wifi_enabled = lambda: True
+
+        recorded_cmds = []
+        up_attempts = 0
+
+        async def fake_run_cmd(args, use_sudo=True, timeout=20.0):
+            nonlocal up_attempts
+            recorded_cmds.append(list(args))
+            if args[:3] == ["nmcli", "--wait", "15"] and "up" in args:
+                up_attempts += 1
+                if up_attempts == 1:
+                    return 4, "", "Error: Connection activation failed: Secrets were required, but not provided."
+                return 0, "Connection successfully activated", ""
+            return 0, "", ""
+
+        mgr._run_cmd = fake_run_cmd
+
+        ok, msg = await mgr.start_hotspot()
+        try:
+            self.assertTrue(ok, msg)
+            self.assertTrue(mgr.hotspot_active)
+            # First attempt must pass wifi-sec.pmf 1 (disabled)
+            pmf_cmds = [c for c in recorded_cmds if "wifi-sec.pmf" in c]
+            self.assertTrue(pmf_cmds)
+            idx = pmf_cmds[0].index("wifi-sec.pmf")
+            self.assertEqual(pmf_cmds[0][idx + 1], "1")
+            # Second attempt fell back to open mode
+            self.assertEqual(up_attempts, 2)
+            self.assertEqual(mgr.active_hotspot_password, "")
+        finally:
+            await mgr.stop_hotspot(reconnect=False)
 
 
 if __name__ == "__main__":

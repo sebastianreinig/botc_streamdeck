@@ -50,6 +50,13 @@ class WifiPage(BasePage):
                     highlight_color=COLOR_BT_WAIT,
                     border_color=COLOR_BT_WAIT,
                 )
+            elif w.last_error:
+                return r.render_button(
+                    label="Hotspot",
+                    sublabel="Fehler!",
+                    icon_name="wifi",
+                    border_color=COLOR_CANCEL,
+                )
             else:
                 return r.render_button(
                     label="Hotspot",
@@ -115,7 +122,7 @@ class WifiPage(BasePage):
                     border_color=COLOR_BT_WAIT,
                 )
             elif key_idx == 6:
-                pw_sub = _truncate(w.hotspot_password, 11) if w.hotspot_password else "Offen"
+                pw_sub = _truncate(w.active_hotspot_password, 11) if w.active_hotspot_password else "Offen"
                 return r.render_button(
                     label="Passwort",
                     sublabel=pw_sub,
@@ -165,10 +172,10 @@ class WifiPage(BasePage):
             saved = w.saved_networks[:5]
             if slot_idx < len(saved):
                 net = saved[slot_idx]
-                name = net.get("name", "")
+                display_name = net.get("display_name") or net.get("name", "")
                 is_act = bool(net.get("active")) and not w.hotspot_active
                 return r.render_button(
-                    label=_truncate(name, 10),
+                    label=_truncate(display_name, 10),
                     sublabel="Aktiv" if is_act else "Wechseln",
                     icon_name="wifi",
                     is_active=is_act,
@@ -210,9 +217,9 @@ class WifiPage(BasePage):
             if w.hotspot_active:
                 ip_spoken = w.hotspot_ip.replace(".", " Punkt ")
                 ssid_spoken = w.hotspot_ssid.replace("-", " ")
-                if w.hotspot_password:
+                if w.active_hotspot_password:
                     await self.tts.speak(
-                        f"Verbinde mit WLAN {ssid_spoken}, Passwort {w.hotspot_password}. "
+                        f"Verbinde mit WLAN {ssid_spoken}, Passwort {w.active_hotspot_password}. "
                         f"Dann im Browser {ip_spoken} Doppelpunkt {w.portal_port} öffnen."
                     )
                 else:
