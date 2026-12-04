@@ -80,9 +80,8 @@ def parse_nmcli_wifi_list(stdout: str, exclude_ssid: str = "") -> list[dict]:
 
 
 def parse_nmcli_saved_connections(stdout: str, exclude_name: str = "") -> list[dict]:
-    """Parse `nmcli -t -f NAME,TYPE,ACTIVE connection show` output."""
-    results: list[dict] = []
-    seen: set[str] = set()
+    """Parse `nmcli -t -f NAME,TYPE,ACTIVE connection show` output, deduplicating by display_name."""
+    by_display: dict[str, dict] = {}
     for raw_line in stdout.splitlines():
         line = raw_line.strip("\r\n")
         if not line:
@@ -95,15 +94,24 @@ def parse_nmcli_saved_connections(stdout: str, exclude_name: str = "") -> list[d
         active = parts[2].strip().lower() == "yes"
         if conn_type != "802-11-wireless" or not name or name == exclude_name:
             continue
-        if name in seen:
-            continue
-        seen.add(name)
-        results.append({
-            "name": name,
-            "display_name": format_connection_display_name(name),
-            "active": active,
-        })
 
+        display_name = format_connection_display_name(name)
+        candidate = {
+            "name": name,
+            "display_name": display_name,
+            "active": active,
+        }
+        existing = by_display.get(display_name)
+        if existing is None:
+            by_display[display_name] = candidate
+        else:
+            # Prefer active profile, then non-netplan profile over netplan-*
+            cand_rank = (candidate["active"], not name.startswith("netplan-"))
+            exist_rank = (existing["active"], not existing["name"].startswith("netplan-"))
+            if cand_rank > exist_rank:
+                by_display[display_name] = candidate
+
+    results = list(by_display.values())
     results.sort(key=lambda item: (not item["active"], item["display_name"].lower()))
     return results
 
@@ -321,6 +329,45 @@ class WifiManager:
             self.saved_networks = parse_nmcli_saved_connections(out, exclude_name=self.hotspot_ssid)
         return self.saved_networks
 
+    async def _delete_matching_profiles(self, target_name: str) -> tuple[bool, str]:
+        """Delete all saved 802-11-wireless profiles matching `target_name` or its display name."""
+        target_display = format_connection_display_name(target_name)
+        rc, out, _ = await self._run_cmd(
+            ["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"],
+            use_sudo=False,
+            timeout=8.0,
+        )
+        matches: list[str] = []
+        if rc == 0 and out:
+            for raw_line in out.splitlines():
+                parts = unescape_nmcli_terse_line(raw_line.strip("\r\n"))
+                if len(parts) < 2:
+                    continue
+                prof_name = parts[0].strip()
+                prof_type = parts[1].strip()
+                if prof_type != "802-11-wireless" or not prof_name or prof_name == self.hotspot_ssid:
+                    continue
+                if prof_name == target_name or format_connection_display_name(prof_name) == target_display:
+                    if prof_name not in matches:
+                        matches.append(prof_name)
+
+        if target_name not in matches and target_name != self.hotspot_ssid:
+            matches.append(target_name)
+
+        deleted_any = False
+        last_err = ""
+        for prof in matches:
+            del_rc, _, del_err = await self._run_cmd(
+                ["nmcli", "connection", "delete", prof],
+                use_sudo=True,
+                timeout=10.0,
+            )
+            if del_rc == 0:
+                deleted_any = True
+            else:
+                last_err = del_err.strip()
+        return deleted_any, last_err
+
     async def save_network(self, ssid: str, password: str) -> tuple[bool, str]:
         ok, err_msg = validate_wifi_credentials(ssid, password)
         if not ok:
@@ -335,8 +382,8 @@ class WifiManager:
             await self._notify()
             return False, msg
 
-        # Remove existing profile with the same name so credentials are updated cleanly
-        await self._run_cmd(["nmcli", "connection", "delete", clean_ssid], use_sudo=True, timeout=10.0)
+        # Remove any existing profile (including netplan-wlan0-<SSID>) so credentials update without duplicates
+        await self._delete_matching_profiles(clean_ssid)
 
         iface = await self._get_interface()
         rc, _, err = await self._run_cmd(
@@ -387,16 +434,16 @@ class WifiManager:
         if name == self.hotspot_ssid:
             return False, "Das Setup-Hotspot-Profil kann nicht gelöscht werden."
 
-        rc, _, err = await self._run_cmd(["nmcli", "connection", "delete", name], use_sudo=True, timeout=12.0)
-        if rc != 0:
-            msg = f"Profil '{name}' konnte nicht gelöscht werden: {err.strip() or 'Fehler'}"
+        deleted_any, err = await self._delete_matching_profiles(name)
+        if not deleted_any:
+            msg = f"Profil '{name}' konnte nicht gelöscht werden: {err or 'Fehler'}"
             self.last_error = msg
             await self._notify()
             return False, msg
 
         await self.list_saved_networks()
         self.last_error = None
-        self.last_success = f"WLAN '{name}' gelöscht."
+        self.last_success = f"WLAN '{format_connection_display_name(name)}' gelöscht."
         await self._notify()
         return True, self.last_success
 
@@ -551,7 +598,8 @@ class WifiManager:
             pass
 
     async def stop_hotspot(self, reconnect: bool = True) -> None:
-        if self._timeout_task and not self._timeout_task.done():
+        current = asyncio.current_task()
+        if self._timeout_task and self._timeout_task is not current and not self._timeout_task.done():
             self._timeout_task.cancel()
             try:
                 await self._timeout_task

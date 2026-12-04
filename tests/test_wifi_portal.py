@@ -153,6 +153,22 @@ class TestNmcliParsersAndValidation(unittest.TestCase):
         )
         self.assertEqual(format_connection_display_name("netplan-wlan0-Paradies"), "Paradies")
 
+    def test_parse_nmcli_saved_connections_deduplicates_netplan(self):
+        stdout = "\n".join([
+            "netplan-wlan0-Paradies:802-11-wireless:no",
+            "Paradies:802-11-wireless:no",
+            "netplan-wlan0-Home:802-11-wireless:yes",
+            "Home:802-11-wireless:no",
+        ])
+        conns = parse_nmcli_saved_connections(stdout, exclude_name="BotC-Setup")
+        self.assertEqual(
+            conns,
+            [
+                {"name": "netplan-wlan0-Home", "display_name": "Home", "active": True},
+                {"name": "Paradies", "display_name": "Paradies", "active": False},
+            ],
+        )
+
     def test_validate_wifi_credentials(self):
         self.assertFalse(validate_wifi_credentials("", "12345678")[0])
         self.assertFalse(validate_wifi_credentials("Bad\nSSID", "12345678")[0])
@@ -309,6 +325,78 @@ class TestWifiManagerHotspot(unittest.IsolatedAsyncioTestCase):
             # Second attempt fell back to open mode
             self.assertEqual(up_attempts, 2)
             self.assertEqual(mgr.active_hotspot_password, "")
+        finally:
+            await mgr.stop_hotspot(reconnect=False)
+
+    async def test_save_network_deletes_existing_netplan_duplicate(self):
+        cfg = Config()
+        mgr = WifiManager(cfg)
+        recorded_cmds = []
+
+        async def fake_run_cmd(args, use_sudo=True, timeout=20.0):
+            recorded_cmds.append(list(args))
+            if args[:4] == ["nmcli", "-t", "-f", "NAME,TYPE"] and args[4:] == ["connection", "show"]:
+                return 0, "netplan-wlan0-Paradies:802-11-wireless\nParadies:802-11-wireless\n", ""
+            if args[:4] == ["nmcli", "-t", "-f", "NAME,TYPE,ACTIVE"] and args[4:] == ["connection", "show"]:
+                return 0, "Paradies:802-11-wireless:no\n", ""
+            return 0, "", ""
+
+        mgr._run_cmd = fake_run_cmd
+        ok, _ = await mgr.save_network("Paradies", "supersecret")
+        self.assertTrue(ok)
+        deleted = [c[3] for c in recorded_cmds if c[:3] == ["nmcli", "connection", "delete"]]
+        self.assertIn("netplan-wlan0-Paradies", deleted)
+        self.assertIn("Paradies", deleted)
+
+    async def test_portal_connect_now_stops_hotspot_without_self_cancel(self):
+        cfg = Config()
+        cfg.data["wifi_portal"]["port"] = 0
+        mgr = WifiManager(cfg)
+        mgr.is_wifi_enabled = lambda: True
+        recorded_cmds = []
+
+        async def fake_run_cmd(args, use_sudo=True, timeout=20.0):
+            recorded_cmds.append(list(args))
+            return 0, "", ""
+
+        mgr._run_cmd = fake_run_cmd
+        ok, msg = await mgr.start_hotspot()
+        self.assertTrue(ok, msg)
+        try:
+            port = mgr._portal_server.bound_port
+            form = urlencode({"ssid": "FreundeWLAN", "password": "supersecret", "connect_now": "1"}).encode("utf-8")
+            code, _, _ = await http_request(
+                port, "POST", "/connect", body=form, content_type="application/x-www-form-urlencoded"
+            )
+            self.assertEqual(code, 200)
+            await asyncio.sleep(3.4)
+            self.assertFalse(mgr.hotspot_active)
+            self.assertIn(["nmcli", "connection", "down", "BotC-Setup"], recorded_cmds)
+            self.assertIn(["nmcli", "--wait", "25", "connection", "up", "FreundeWLAN"], recorded_cmds)
+        finally:
+            await mgr.stop_hotspot(reconnect=False)
+
+    async def test_portal_stop_completes_without_self_cancel(self):
+        cfg = Config()
+        cfg.data["wifi_portal"]["port"] = 0
+        mgr = WifiManager(cfg)
+        mgr.is_wifi_enabled = lambda: True
+        recorded_cmds = []
+
+        async def fake_run_cmd(args, use_sudo=True, timeout=20.0):
+            recorded_cmds.append(list(args))
+            return 0, "", ""
+
+        mgr._run_cmd = fake_run_cmd
+        ok, msg = await mgr.start_hotspot()
+        self.assertTrue(ok, msg)
+        try:
+            port = mgr._portal_server.bound_port
+            code, _, _ = await http_request(port, "POST", "/stop")
+            self.assertEqual(code, 200)
+            await asyncio.sleep(1.3)
+            self.assertFalse(mgr.hotspot_active)
+            self.assertIn(["nmcli", "connection", "down", "BotC-Setup"], recorded_cmds)
         finally:
             await mgr.stop_hotspot(reconnect=False)
 

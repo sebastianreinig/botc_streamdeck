@@ -31,10 +31,11 @@ class WifiPortalServer:
         print(f"[WiFiPortal] Listening on http://{self.host}:{self.bound_port}")
 
     async def stop(self):
+        current = asyncio.current_task()
         for task in list(self._bg_tasks):
-            if not task.done():
+            if task is not current and not task.done():
                 task.cancel()
-        self._bg_tasks.clear()
+        self._bg_tasks = {t for t in self._bg_tasks if t is current}
 
         if self._server is not None:
             self._server.close()
@@ -53,12 +54,18 @@ class WifiPortalServer:
         return task
 
     async def _delayed_connect(self, ssid: str):
-        await asyncio.sleep(1.5)
-        await self.wifi.connect_to_network(ssid, password=None, fallback_to_hotspot=True)
+        try:
+            await asyncio.sleep(1.5)
+            await self.wifi.connect_to_network(ssid, password=None, fallback_to_hotspot=True)
+        except Exception as e:
+            print(f"[WiFiPortal] Delayed connect error for '{ssid}': {e}")
 
     async def _delayed_stop(self):
-        await asyncio.sleep(1.0)
-        await self.wifi.stop_hotspot(reconnect=True)
+        try:
+            await asyncio.sleep(1.0)
+            await self.wifi.stop_hotspot(reconnect=True)
+        except Exception as e:
+            print(f"[WiFiPortal] Delayed stop error: {e}")
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         try:
